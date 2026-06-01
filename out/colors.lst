@@ -1,0 +1,322 @@
+mads 2.1.5 build 3 (21 Feb 22)
+Source: colors.asm
+     1 				; >>> RottoprojoXL - Players and Missiles Dot Cube in 254 bytes <<<
+     2 				;
+     3 				; (c) 2011-05-23 by JAC! of WUDSN
+     4 				;
+     5 				; I coded this one to prove that I'am absolutely bad in many things...
+     6 				; ... design, graphics, sound, cooking, ...
+     7 				; ... but hell, I do know size coding on Atari ;-)
+     8 				; 
+     9 				; Based on the awesome code by Skate / Plush. Man you rule!
+    10 				; Related to: Rottoprojo64 Coder Pron
+    11 				; https://www.pouet.net/prod.php?which=56981
+    12 				; 
+    13 				; When I first saw Skate's prod I simply could not believe it.
+    14 				; He did in 256 bytes what I had always planned for 512, one day, maybe.
+    15 				; Later, he posted the following, and then I could not stop my synapses anymore.
+    16 				; 
+    17 				; [quote]
+    18 				; I'll give you a nice example on how multiplatform 128b/256b or any similar
+    19 				; size competition doesn't make sense at all.
+    20 				; Here is my recently releases c64 256b (254 actually) cube rotation effect:
+    21 				; https://www.pouet.net/prod.php?which=56981
+    22 				; And here is the Atari 800 XL/XE port:
+    23 				; http://www.akaydin.com/atari/codes/skate/previews/rottoprojo800.zip
+    24 				; Both machines are 6502 based and core code is exactly the same.
+    25 				; But because of the c64 and atari sprite structure differences 
+    26 				; actually sprites are called players & missiles on Atari platform)
+    27 				; Atari version is 384 bytes at the moment. It can be optimized but
+    28 				; i don't think i will ever be able to reach 256 bytes.
+    29 				; I'll try using graphic modes but i don't think it will help so much.
+    30 				; [/quote]
+    31 				; 
+    32 				; For three days, I could not stop arranging the bytes in my head.
+    33 				; Over and over again. Now, I'm released from this pain. Phew.
+    34 				;
+    35 				; This version also has some "sound", "sync" and "colors".
+    36 				; And I kept the original file size despite my lovely 6-byte Heather.
+    37 				; With the optimizations contained here, the core of the computation
+    38 				; is down to 170 bytes. So a C64 version would be much smaller
+    39 				; but I'm preparing something that will beat it anyway ;-)
+    40 				;
+    41 				; Load from MyPicoDos or any other game DOS.
+    42 				; Created using WUDSN IDE, visit https://www.wudsn.com for more.
+    43
+    44 				;Constants
+    45 = 003D			CUBE_SIZE	= 61
+    46 = 0089			DISTANCE	= 137
+    47 = 0004			POINTS		= 4
+    48 = 0004			HIGH		= POINTS
+    49
+    50 				; Zeropage Addresses
+    51 = 0014			cnt		= $14
+    52 = 0080			vertexX		= $80	;8 bytes for 4x16-bit vertex coordinates
+    53 = 0088			vertexY		= $88	;8 bytes for 4x16-bit vertex coordinates
+    54 = 0090			vertexZ		= $90	;8 bytes for 4x16-bit vertex coordinates
+    55 = 0098			object		= $98	;Object counter
+    56 = 0099			rotatedVertex	= $99	;Low part of 16-bit vertex coordinate
+    57 = 00BA			storage1	= $ba
+    58 = 00BB			storage2	= $bb
+    59 = 00BC			p1		= $bc
+    60
+    61 				; Main Memory Addresses
+    62 = 7800			pmbase	= $7800
+    63
+    64 					opt l+
+    65 					org $2000
+    66
+    67 				;
+    68 				; Rotate Vertex
+    69 				; -------------
+    70 				; Description:
+    71 				; Rotates a vertex on 1 or 2 axes.
+    72 				; First rotation is on z-axis
+    73 				; Second rotation is on y-axis (optional, depends on the state flag)
+    74 				; IN: X
+    75 				; OUT: X, unchanged
+    76 				; DESTROYS: A,Y
+    77
+    78 					.macro m_rotate_vertex
+    79 					; Rotate on z-axis
+    80 					ldy vertexY,x
+    81 					lda vertexY+HIGH,x
+    82 					jsr rotate_single_axis
+    83 					sta vertexY,x
+    84 					sty vertexY+HIGH,x
+    85 				
+    86 					lda cnt			;128/50s axis toggle
+    87 					bpl skip
+    88 					; Rotate on y-axis
+    89 					ldy vertexZ,x
+    90 					lda vertexZ+HIGH,x
+    91 					jsr rotate_single_axis
+    92 					sta vertexZ,x
+    93 					sty vertexZ+HIGH,x
+    94 				skip	ora #$a8		;Must not be in the ".endm" line, otherwise MADS loops forever
+    95 					sta $d200,x
+    96 					.endm
+    97
+    98 				;===============================================================
+    99
+   100 					.proc main
+   101 FFFF> 2000-20F7> A2 3D		ldx #CUBE_SIZE		;Warning! Loop counter equals to cube size
+   102 2002 8A				txa
+   103 2003			init_loop
+   104 2003 95 80			sta vertexX,x		;Set positive size values as default vertex
+   105 2005 CA				dex
+   106 2006 10 FB			bpl init_loop
+   107
+   108 2008 A9 C2			lda #$ff-CUBE_SIZE	;Inverted cube size
+   109 200A 85 95			sta vertexZ+1+HIGH	;Vertex2 Z coordinate high-byte
+   110 200C 85 8E			sta vertexY+2+HIGH	;Vertex3 Y coordinate high-byte
+   111 200E 85 8F			sta vertexY+3+HIGH	;Vertex4 Y coordinate high-byte
+   112 2010 85 97			sta vertexZ+3+HIGH	;Vertex4 Z coordinate high-byte
+   113
+   114 2012				.proc vertex_loop
+   115 2012 C6 98			dec object
+   116 2014 A9 0F			lda #$0f
+   117 2016 8D 1D D0			sta $d01d
+   118 2019 8D 2F 02			sta $22f
+   119 201C 4A				lsr
+   120 201D 25 98			and object
+   121 201F 85 98			sta object
+   122 2021 C9 04			cmp #4			;We don't need to rotate all 8 vertexes
+   123 2023 29 03			and #3
+   124 2025 AA				tax
+   125 2026 B0 22			bcs mirrors		;We can use mirroring, right?
+   126
+   127 2028				m_rotate_vertex		;Does not change X
+Macro: M_ROTATE_VERTEX [Source: colors.asm]
+     2 2028 B4 88			ldy vertexY,x
+     3 202A B5 8C			lda vertexY+HIGH,x
+     4 202C 20 C9 20			jsr rotate_single_axis
+     5 202F 95 88			sta vertexY,x
+     6 2031 94 8C			sty vertexY+HIGH,x
+     8 2033 A5 14			lda cnt			;128/50s axis toggle
+     9 2035 10 0B			bpl skip
+    11 2037 B4 90			ldy vertexZ,x
+    12 2039 B5 94			lda vertexZ+HIGH,x
+    13 203B 20 C9 20			jsr rotate_single_axis
+    14 203E 95 90			sta vertexZ,x
+    15 2040 94 94			sty vertexZ+HIGH,x
+    16 2042 09 A8		skip	ora #$a8		;Must not be in the ".endm" line, otherwise MADS loops forever
+    17 2044 9D 00 D2			sta $d200,x
+Source: colors.asm
+   128 2047 A9 00			lda #$00		;Do not invert
+   129 2049 2C				.byte $2c		;Skip
+   130 204A			mirrors
+   131 204A A9 FF			lda #$ff		;Invert
+   132 204C			positive
+   133 204C 48				pha			;X=0..7 step 2, A=$00/$ff
+   134 204D 48				pha
+   135 204E 55 94			eor vertexZ+HIGH,x
+   136 2050 69 89			adc #DISTANCE		;\
+   137 2052 4A				lsr			; \
+   138 2053 4A				lsr			;  \
+   139 2054 85 BA			sta storage1		;   Magical Linear Projection
+   140 2056 4A				lsr			;  /
+   141 2057 65 BA			adc storage1		; /
+   142 2059 69 26			adc #$26		;/
+   143 205B 85 BA			sta storage1
+   144
+   145 205D 68				pla
+   146 205E 55 84			eor vertexX+HIGH,x
+   147 2060 20 AE 20			jsr calculate_coordinate
+   148 2063 A4 98			ldy object
+   149 2065 69 80			adc #$80
+   150 2067 99 00 D0			sta $d000,y
+   151
+   152 206A 68				pla
+   153 206B 55 8C			eor vertexY+HIGH,x
+   154 206D 20 AE 20			jsr calculate_coordinate
+   155 2070 69 40			adc #$40
+   156 2072 A8				tay			;Y coordinate
+   157
+   158 2073				.proc print
+   159 2073 A5 98			lda object
+   160 2075 C9 04			cmp #4
+   161 2077 B0 0C			bcs missles
+   162 2079 4A				lsr
+   163 207A 09 7A			ora #>(pmbase+$200)
+   164 207C 85 BD			sta p1+1
+   165 207E A9 00			lda #$00
+   166 2080 6A				ror			;$00 or $80
+   167 2081 A2 07			ldx #7			;$02 / $fd mask
+   168 2083 D0 0A			bne player
+   169
+   170 2085 AA			missles	tax
+   171 2086 A9 79			lda #>(pmbase+$100)
+   172 2088 85 BD			sta p1+1
+   173 208A 8D 07 D4			sta $d407		;Lower 2 bits are ignored by hardware
+   174 208D A9 80			lda #$80
+   175 208F 85 BC		player	sta p1
+   176 2091 BD F0 20			lda pm_mask-4,x
+   177 2094 9D BC 02			sta $2c0-4,x		;C=1, X=4..7 => sets $2c0..$2c3 to $ff
+   178 2097 48				pha
+   179 2098 48				pha
+   180 2099 31 BC			and (p1),y
+   181 209B 91 BC			sta (p1),y
+   182 209D C8				iny
+   183 209E 68				pla
+   184 209F 49 FF			eor #$ff
+   185 20A1 11 BC			ora (p1),y
+   186 20A3 91 BC			sta (p1),y
+   187 20A5 C8				iny
+   188 20A6 68				pla
+   189 20A7 31 BC			and (p1),y
+   190 20A9 91 BC			sta (p1),y
+   191
+   192 					.endp			;End of plot
+   193
+   194 					.print "PROC print:	", print, " - ", print+.len print-1, " (", .len print, " bytes)"
+   194 				PROC print:	$2073 - $20AA ($0038 bytes)
+   195
+   196 20AB 4C 12 20			jmp vertex_loop
+   197 					.endp
+   198
+   199 				; Calculate Coordinate
+   200 				; --------------
+   201 				; Description:
+   202 				; Multiplies rotated coordinate with perspective
+   203 				; value and adds a constant value to move the cube
+   204 				; in the visible screen area. This routine is used
+   205 				; for both X and Y coordinates.
+   206 				;
+   207 20AE				.proc calculate_coordinate
+   208 20AE 10 08			bpl multiply
+   209 20B0 49 FF			eor #$ff		; for negative values invert
+   210 20B2 20 B8 20			jsr multiply		; multiply
+   211 20B5 49 FF			eor #$ff		; and invert again
+   212 20B7 60				rts
+   213 				;
+   214 				; Multiply
+   215 				; --------
+   216 				; Description:
+   217 				; Modified unsigned 8-bit multiplication routine.
+   218 				; Only high byte of the 16-bit result is used.
+   219 				; Returns with Y=0 and X unchanged
+   220
+   221 20B8				.proc multiply
+   222 20B8 85 BB			sta storage2
+   223 20BA A9 08			lda #8
+   224 20BC A0 09		    	ldy #9
+   225 20BE 4A			loop	lsr
+   226 20BF 66 BB			ror storage2
+   227 20C1 90 02			bcc not_set
+   228 20C3 65 BA			adc storage1
+   229 20C5 88			not_set	dey
+   230 20C6 D0 F6			bne loop
+   231 20C8 60				rts
+   232 					.endp
+   233 					
+   234 					.endp
+   235
+   236 				; Rotate On Single Axis
+   237 				; ---------------------
+   238 				; Description:
+   239 				; Rotates a vertex on a single axis
+   240 				; to rotate on x-axis inputs should be y and z coordinates
+   241 				; to rotate on y-axis inputs should be x and z coordinates
+   242 				; to rotate on z-axis inputs should be x and y coordinates
+   243 				;
+   244 				; Input:
+   245 				; vertexCoordinate1 : signed 16-bit coordinate (x,y or z)
+   246 				; vertexCoordinate2 : signed 16-bit coordinate (x,y or z)
+   247 				;
+   248 				; Formula:
+   249 				; vertexCoordinate1 -= vertexCoordinate2 / 256
+   250 				; vertexCoordinate2 += vertexCoordinate1 / 256
+   251 				; p.s: "/ 256" means getting the high byte
+   252 				;
+   253 				; Comment:
+   254 				; Skate can rotate vertexes by addition and subtraction
+   255 				; without needing any tables or lame trigonometric stuff. ;)
+   256 				;
+   257
+   258 				; IN: A=Value for rotatedVertex, Y = Value for rotatedVertex+HIGH
+   259 				; OUT: A=Value of rotatedVertex, Y = Value of rotatedVertex+HIGH
+   260 20C9				.proc rotate_single_axis
+   261 20C9 84 99			sty rotatedVertex
+   262 20CB A8				tay
+   263 					; vertexCoordinate1 -= vertexCoordinate2 / 256
+   264 20CC 18				clc			;Optional, you won't see the difference
+   265 20CD 49 FF			eor #$ff
+   266 20CF 30 08			bmi skip1
+   267 					
+   268 20D1 75 80			adc vertexX,x
+   269 20D3 90 0A			bcc skip2
+   270 20D5 F6 84			inc vertexX+HIGH,x
+   271 20D7 B0 06			bcs skip2
+   272
+   273 20D9 75 80		skip1	adc vertexX,x
+   274 20DB B0 02			bcs skip2
+   275 20DD D6 84			dec vertexX+HIGH,x
+   276
+   277 20DF 95 80		skip2	sta vertexX,x
+   278
+   279 					; vertexCoordinate2 += vertexCoordinate1 / 256
+   280 20E1 B5 84			lda vertexX+HIGH,x
+   281 20E3 18				clc
+   282 20E4 10 08			bpl skip3
+   283
+   284 20E6 49 FF			eor #$ff
+   285 20E8 65 99			adc rotatedVertex
+   286 20EA 90 07			bcc skip4
+   287 20EC 88				dey
+   288 				;	bcs skip4
+   289 20ED 60				rts
+   290
+   291 20EE 65 99		skip3	adc rotatedVertex
+   292 20F0 90 01			bcc skip4
+   293 20F2 C8				iny
+   294
+   295 20F3 60			skip4	rts
+   296 					.endp
+   297
+   298
+   299 20F4 FD F7 DF 7F		pm_mask	.byte $fd,$f7,$df,$7f
+   300 					.endp
+   301
+   302 					.print "PROC main:	", main, " - ", main+.len main-1, " (", .len main, " bytes)"
+   302 				PROC main:	$2000 - $20F7 ($00F8 bytes)
